@@ -88,7 +88,7 @@ The `--generation-config` parameter supports the following options (comma-separa
 | `--datasets` | `list[str]` | Dataset name list, space-separated<br>Refer to [Dataset List](./supported_dataset/llm.md) | - |
 | `--dataset-dir` | `str` | Dataset download path | `~/.cache/modelscope/datasets` |
 | `--dataset-hub` | `str` | Dataset source | `modelscope`<br>(Options: `huggingface`) |
-| `--limit` | `int`/`float` | Maximum samples to evaluate per dataset<br>• int: First N samples<br>• float: First N% of samples<br>Example: `100` or `0.1` | `None` (evaluate all) |
+| `--limit` | `int`/`float` | Limits each subset before `--repeats`. The integer `5` selects up to five samples per subset. The fraction `0.1` selects 10% of each subset, rounded down. `1` selects one sample per subset and `1.0` selects all samples. | `None` (evaluate all) |
 | `--repeats` | `int` | Number of times to repeat inference on the same sample | `1` |
 | `--dataset-args` | `str` | Dataset configuration parameters (JSON string), see table below | `{}` |
 
@@ -107,9 +107,10 @@ The `--generation-config` parameter supports the following options (comma-separa
 | `few_shot_num` | `int` | Number of few-shot examples |
 | `few_shot_random` | `bool` | Whether to randomly sample few-shot data |
 | `shuffle` | `bool` | Whether to shuffle the data |
-| `shuffle_choices` | `bool` | Whether to shuffle choice order (multiple-choice only) |
+| `shuffle_choices` | `bool` | Whether to shuffle choice order in evaluation questions (multiple-choice only). Few-shot demonstrations retain their authored choice order. |
 | `metric_list` | `list[str\|dict]` | Metric list. Use canonical names such as `accuracy`; legacy aliases such as `acc` are normalized for compatibility. |
-| `aggregation` | `str` | Aggregation method for evaluation results, default is `mean`. Options: `mean_and_pass_at_k`, `mean_and_vote_at_k`, `mean_and_pass_hat_k` (all require setting `repeats=k`), `bayes_at_n`.<br>• `pass_at_k`: Probability that the same sample passes at least once in k generations (e.g., set `repeats=5` for `humaneval`)<br>• `vote_at_k`: Scoring by voting on k results for the same sample<br>• `pass_hat_k`: Probability that the same sample passes all k times (e.g., set `repeats=3` for `tau2_bench`)<br>• `bayes_at_n`: Posterior mean and posterior SD of mean correctness over a fixed question set with `repeats=N`; binary `accuracy`/`exact_match` only, one subset (see [FAQ](./faq.md)) |
+| `primary_metric` | `str\|dict` | Optional report primary metric selector, used to override the default mean for `mean_and_*` or disambiguate other multi-metric reports. A string selects by name; a mapping can constrain `name`, `aggregation`, and `dimensions`, e.g. `{"name": "accuracy", "aggregation": "vote_at_k", "dimensions": {"k": 5}}`. Use canonical names in mappings. Omitted aggregation/dimensions are wildcards; the selector must match exactly one emitted scored identity. See the [repeated-generation example](basic_usage.md). |
+| `aggregation` | `str` | Aggregation method for evaluation results, default is `mean`. Options: `mean_and_pass_at_k`, `mean_and_vote_at_k`, `mean_and_pass_hat_k` (all require setting `repeats=k`), `bayes_at_n`. For the three `mean_and_*` options, the ordinary `mean` is the report's default primary metric.<br>• `pass_at_k`: Probability that the same sample passes at least once in k generations (e.g., set `repeats=5` for `humaneval`)<br>• `vote_at_k`: Scoring by voting on k results for the same sample<br>• `pass_hat_k`: Probability that the same sample passes all k times (e.g., set `repeats=3` for `tau2_bench`)<br>• `bayes_at_n`: Posterior mean and posterior SD of mean correctness over a fixed question set with `repeats=N`; binary `accuracy`/`exact_match` only, one subset (see [FAQ](./faq.md)) |
 | `filters` | `dict` | Output filters<br>• `remove_until`: Remove content before specified string<br>• `extract`: Extract regex-matched content |
 | `force_redownload` | `bool` | Whether to force re-download the dataset |
 | `extra_params` | `dict` | Dataset-related extra parameters, refer to [dataset documentation](./supported_dataset/index.md), specify `{<param_name>:<value>}` as needed, where the type (`type`) and choices (`choices`) of `value` depend on the specific parameter. For SWE-bench agentic and similar benchmarks, see [Agent Evaluation](../user_guides/agent/native.md#swe-bench-agentic-benchmarks) |
@@ -205,7 +206,17 @@ in `generation_config.retries`.
 `score_mapping`, and `score_type`. `pattern` asks the Judge for a JSON verdict label selected from `score_mapping`;
 `numeric` asks for a JSON score in `[0, 1]`. The framework appends the JSON-format instruction, parses the normal
 model response once, and never uses constrained decoding, regex score extraction, or corrective follow-up prompts.
-An invalid reply is unavailable and excluded from the metric rather than reported as zero.
+The entire final response must be one complete JSON object that satisfies the declared schema; surrounding
+whitespace is allowed. Prose, reasoning blocks, Markdown fences, multiple objects, duplicate keys, malformed JSON,
+and schema violations are rejected. Explanations belong inside declared JSON fields. The parser never recovers a
+nested or later object from an invalid reply. A failed judge observation is unavailable, never automatically a zero
+for the evaluated answer; benchmarks with an explicit rule fallback retain that rule result. Failure counts and
+coverage must be considered alongside scores because excluded observations can change the evaluated sample set.
+Reasoning already separated into a distinct content part by the model layer is not part of the final text parsed here.
+
+Custom judge prompts must follow the same format requirement in both system and user messages. Adapting a benchmark's
+official judge output format can affect results even when its grading criteria are preserved. Use `rerun_review=True`
+to recompute cached reviews under the current contract.
 
 Reports include `JudgeSummary` with coverage, failure counts, and disagreement for samples reviewed by an LLM.
 When an adapter resolves a sample through a deterministic judge short-circuit, its score metadata records
@@ -240,18 +251,22 @@ For full usage including local and remote manager examples, see [Sandbox Environ
 
 ## Agent Parameters
 
-`--agent-config` / `agent_config` enables [Agent Evaluation](../user_guides/agent/index.md): once set, all benchmarks based on `DefaultDataAdapter` switch to [native AgentLoop](../user_guides/agent/native.md) inference, or delegate to a third-party CLI such as Claude Code / Codex via the [external Agent Bridge](../user_guides/agent/bridge.md). `AgentLoopAdapter` subclasses (such as `swe_bench_*_agentic`) keep their benchmark defaults but accept supported explicit overrides such as strategy, step limit, and tools.
+Choose the [native AgentLoop](../user_guides/agent/native.md) or the [external Agent Bridge](../user_guides/agent/bridge.md) with `--agent-config` on the command line or `TaskConfig.agent_config` in Python. For example, use native mode to add tools to GSM8K or external mode to evaluate a CLI such as Codex.
+
+Benchmarks such as SWE-bench Agentic provide their own tools and let you change `strategy` and `max_steps`. In native mode, `tools` adds tools. When names match, the benchmark’s tool takes precedence.
 
 | Parameter | Type | Description | Default |
 |-----------|------|-------------|---------|
-| `--agent-config` | `dict \| NativeAgentConfig` | Global Agent configuration (see below) | `None` (Agent mode disabled) |
+| `--agent-config` | JSON | `mode` defaults to `native`. For `external`, also specify `framework`. | `None` (use benchmark defaults) |
 
 ### agent-config Options
+
+The table lists common fields for native mode. In Python, pass a dictionary, `NativeAgentConfig` or `ExternalAgentConfig`.
 
 | Field | Type | Description | Default |
 |-------|------|-------------|---------|
 | `strategy` | `str` | Strategy name: `function_calling` / `react` / `swe_bench_toolcall` / `swe_bench_backticks` | `function_calling` |
-| `tools` | `list[str]` | Tool whitelist: `bash` / `python_exec` (`submit` is auto-injected by the strategy) | `[]` |
+| `tools` | `list[str]` | Tools to add, such as `bash` or `python_exec`. The strategy supplies `submit`. | `[]` |
 | `environment` | `str \| None` | Agent command environment, such as `local` or `docker` | `None` |
 | `environment_extra` | `dict` | Agent environment constructor options; Docker images belong in `sandbox_config.image` | `{}` |
 | `max_steps` | `int` | Hard upper bound of loop iterations | `10` |

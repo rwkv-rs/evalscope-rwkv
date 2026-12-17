@@ -81,9 +81,13 @@ def create_app(outputs: str = None):
         def serve_spa(path):
             """Serve the React SPA for all non-API routes."""
             file_path = os.path.join(_WEB_DIST, path)
+            if path.startswith('assets/'):
+                return send_from_directory(_WEB_DIST, path)
             if path and os.path.isfile(file_path):
                 return send_from_directory(_WEB_DIST, path)
-            return send_from_directory(_WEB_DIST, 'index.html')
+            response = send_from_directory(_WEB_DIST, 'index.html')
+            response.headers['Cache-Control'] = 'no-cache'
+            return response
 
     @app.errorhandler(404)
     def not_found(error):
@@ -94,6 +98,8 @@ def create_app(outputs: str = None):
                     'GET  /health': 'Health check',
                     'GET  /api/v1/config': 'Get runtime configuration',
                     'GET  /api/v1/reports/media/file': 'Serve a local media file (image/audio/video) by path',
+                    'GET  /api/v1/eval/options': 'List evaluation fields and execution choices',
+                    'POST /api/v1/eval/preview': 'Preview resolved evaluation settings',
                     'POST /api/v1/eval/invoke': 'Run model evaluation task (blocking)',
                     'GET  /api/v1/eval/benchmarks': 'List supported benchmarks with descriptions',
                     'GET  /api/v1/eval/log': 'Get evaluation log',
@@ -113,6 +119,7 @@ def create_app(outputs: str = None):
                     'GET  /api/v1/perf/history/report': 'Get HTML report for a historical perf run',
                     'DELETE /api/v1/perf/run': 'Delete a historical perf run directory',
                     'GET  /api/v1/tasks/active': 'List currently running tasks',
+                    'GET  /api/v1/tasks/recent': 'List the latest service-launched tasks',
                     'GET  /api/v1/reports': 'Filterable, paginated report listing',
                     'GET  /api/v1/reports/runs/<run_id>/models/<model_id>': 'Load a single model report',
                     'DELETE /api/v1/reports/runs/<run_id>/models/<model_id>': 'Delete an evaluation report from disk',
@@ -151,6 +158,8 @@ def run_service(host: str = '0.0.0.0', port: int = 9000, debug: bool = False, ou
     logger.info(f'Starting EvalScope service on {host}:{port}')
     logger.info('Available endpoints:')
     logger.info('  GET  /health                         - Health check')
+    logger.info('  GET  /api/v1/eval/options            - List evaluation fields and execution choices')
+    logger.info('  POST /api/v1/eval/preview           - Preview resolved evaluation settings')
     logger.info('  POST /api/v1/eval/invoke             - Run model evaluation task (blocking)')
     logger.info('  GET  /api/v1/eval/benchmarks         - List supported benchmarks with descriptions')
     logger.info('  GET  /api/v1/eval/log                - Get evaluation log')

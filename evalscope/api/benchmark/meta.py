@@ -105,7 +105,7 @@ class BenchmarkMeta:
     aggregation: str = 'mean'
     """ Aggregation function for the metrics. Default is 'mean'. Can be 'mean', 'pass@<k>' or a custom function name."""
 
-    primary_metric: Optional[Union[str, MetricSelector]] = None
+    primary_metric: Optional[Union[str, MetricSelector, Dict[str, Any]]] = None
     """Structured selector for the benchmark's primary report metric.
 
     This is the report-level authoritative declaration. Optional for single-metric benchmarks
@@ -142,6 +142,9 @@ class BenchmarkMeta:
 
     sandbox_config: Optional[Dict[str, Any]] = field(default_factory=dict)
     """Configuration for sandboxed code execution environments."""
+
+    execution_environments: Optional[Tuple[Literal['host', 'docker', 'e2b', 'volcengine'], ...]] = None
+    """Explicit execution choices for tasks that run code. None means no choice is required."""
 
     max_image_bytes: Optional[Union[int, str]] = None
     """Maximum image size for vision-language benchmarks.
@@ -231,11 +234,12 @@ class BenchmarkMeta:
         self.metric_list = normalized
 
     def _normalize_primary_metric(self) -> None:
-        """Normalize the common string shorthand to a selector."""
-        if not isinstance(self.primary_metric, str):
-            return
-        identity = migrate_legacy_identity(self.primary_metric, self.aggregation, benchmark_name=self.name)
-        self.primary_metric = MetricSelector(name=identity.name)
+        """Normalize serialized selectors and legacy string shorthand."""
+        if isinstance(self.primary_metric, dict):
+            self.primary_metric = MetricSelector.model_validate(self.primary_metric)
+        elif isinstance(self.primary_metric, str):
+            identity = migrate_legacy_identity(self.primary_metric, self.aggregation, benchmark_name=self.name)
+            self.primary_metric = MetricSelector(name=identity.name)
 
     def _metric_names(self) -> List[str]:
         """Return the distinct raw metric names declared in ``metric_list``.
@@ -348,7 +352,13 @@ class BenchmarkMeta:
         """Update instance with provided arguments, maintaining backward compatibility."""
         args = copy.deepcopy(args)
 
-        protected_fields = {'evaluation_version', 'few_shot_mode', 'allowed_few_shot_nums', 'supports_choice'}
+        protected_fields = {
+            'execution_environments',
+            'evaluation_version',
+            'few_shot_mode',
+            'allowed_few_shot_nums',
+            'supports_choice',
+        }
         overridden_fields = protected_fields & args.keys()
         if overridden_fields:
             fields = ', '.join(sorted(overridden_fields))
