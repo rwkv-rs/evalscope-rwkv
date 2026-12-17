@@ -82,6 +82,9 @@ def setup_work_directory(task_cfg: TaskConfig):
         logger.info(f'Set resume from {task_cfg.work_dir}')
     elif not task_cfg.no_timestamp:
         task_cfg.work_dir = os.path.join(task_cfg.work_dir, run_time)
+    # Expand '~' once here: benchmarks and backends build paths from task_cfg.work_dir directly, so it
+    # must name the same directory as the outputs and cache, not a literal '~' under the current directory.
+    task_cfg.work_dir = os.path.expanduser(task_cfg.work_dir)
 
     outputs = OutputsStructure(outputs_dir=task_cfg.work_dir)
 
@@ -174,7 +177,7 @@ def evaluate_model(task_config: TaskConfig, outputs: OutputsStructure) -> dict:
         evaluators.append(evaluator)
 
         meta = benchmark.benchmark_meta
-        resolved_benchmarks[dataset_name] = ResolvedBenchmarkSpec.from_meta(meta, task_config)
+        resolved_benchmarks[dataset_name] = ResolvedBenchmarkSpec.from_adapter(benchmark, task_config)
         evaluation_versions[dataset_name] = meta.evaluation_version
 
     evaluation_identity = build_evaluation_identity(resolved_benchmarks, evaluation_versions, task_config)
@@ -236,6 +239,21 @@ def evaluate_model(task_config: TaskConfig, outputs: OutputsStructure) -> dict:
                         strict=True,
                     )
                 eval_results[evaluator.benchmark_name] = res_dict
+                analysis_config = task_config.resolved_analysis_config()
+                if analysis_config is not None and isinstance(res_dict, Report):
+                    try:
+                        from evalscope.analysis.diagnosis import diagnose_benchmark, render_markdown
+                        from evalscope.report.diagnosis import load_diagnosis
+
+                        diagnosis = diagnose_benchmark(
+                            outputs.outputs_dir, task_config.model_id, evaluator.benchmark_name, analysis_config
+                        )
+                        _, active = load_diagnosis(outputs.outputs_dir, task_config.model_id, evaluator.benchmark_name)
+                        res_dict.analysis = render_markdown(active or diagnosis, analysis_config.language)
+                    except Exception as exc:
+                        logger.warning(
+                            f'Analysis unavailable for {evaluator.benchmark_name}: {type(exc).__name__}: {exc}'
+                        )
                 # Release evaluator immediately after eval to avoid
                 # accumulating all benchmark objects in memory simultaneously
                 evaluators[i] = None

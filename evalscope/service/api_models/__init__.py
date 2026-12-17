@@ -4,18 +4,20 @@ from evalscope.api.metric import JudgeSummary
 from evalscope.api.metric.semantics import MetricDisplayKind
 from evalscope.report.report import ExecutionSummary
 
+from .analysis import DiagnosisResponse, DiagnosisRunRequest, SampleDiagnosesResponse
 from .common import (
     ActiveTaskInfo,
     ApiResponseModel,
     ConfigResponse,
     DataFrameResponse,
     ListActiveTasksResponse,
+    ListRecentTasksResponse,
     LogResponse,
     ProgressResponse,
     TaskConfigSummary,
     TaskStatusResponse,
 )
-from .eval import BenchmarkEntry, BenchmarksResponse, EvalInvokeResponse
+from .eval import BenchmarkEntry, BenchmarksResponse, EvalInvokeResponse, EvalOptionsResponse, EvalPreviewResponse
 from .perf import (
     DeletePerfRunResponse,
     ListPerfRunsResponse,
@@ -54,10 +56,15 @@ class WebApiContracts(BaseModel):
     """Schema-only root that keeps every public Web API type reachable for code generation."""
 
     config_response: ConfigResponse
+    diagnosis_response: DiagnosisResponse
+    diagnosis_run_request: DiagnosisRunRequest
+    sample_diagnoses_response: SampleDiagnosesResponse
     data_frame_response: DataFrameResponse
     log_response: LogResponse
     task_status_response: TaskStatusResponse
     progress_response: ProgressResponse
+    eval_options_response: EvalOptionsResponse
+    eval_preview_response: EvalPreviewResponse
     eval_invoke_response: EvalInvokeResponse
     benchmark_entry: BenchmarkEntry
     benchmarks_response: BenchmarksResponse
@@ -88,6 +95,7 @@ class WebApiContracts(BaseModel):
     delete_perf_run_response: DeletePerfRunResponse
     active_task_info: ActiveTaskInfo
     list_active_tasks_response: ListActiveTasksResponse
+    list_recent_tasks_response: ListRecentTasksResponse
     metric_identity: MetricIdentity
     metric_display_kind: MetricDisplayKind
     metric_semantics: MetricSemantics
@@ -107,7 +115,10 @@ __all__ = [
     'DeletePerfRunResponse',
     'DeleteReportResponse',
     'EvalInvokeResponse',
+    'EvalOptionsResponse',
+    'EvalPreviewResponse',
     'ListActiveTasksResponse',
+    'ListRecentTasksResponse',
     'ListPerfRunsResponse',
     'ListReportsGroupedResponse',
     'ListReportsResponse',
