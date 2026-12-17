@@ -22,6 +22,14 @@ def openai_api() -> type[ModelAPI]:
     return OpenAICompatibleAPI
 
 
+@register_model_api(name='rwkv_api')
+def rwkv_api() -> type[ModelAPI]:
+    """Register RWKV streaming chat completions."""
+    from .rwkv_compatible import RWKVCompatibleAPI
+
+    return RWKVCompatibleAPI
+
+
 @register_model_api(name='systemone_api')
 def systemone_api() -> type[ModelAPI]:
     """Register the System One single-choice decision provider."""

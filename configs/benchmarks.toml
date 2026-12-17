@@ -1,0 +1,372 @@
+[[benchmark]]
+selector = "live_code_bench"
+field = "coding"
+dataset = "live_code_bench"
+dataset_args = { subset_list = ["release_v6"] }
+cot_mode = "CoT"
+prompt_template = "assistant"
+max_tokens = 24576
+repeats = 1
+judge = "rule"
+sandbox = "none"
+
+[[benchmark]]
+selector = "scicode"
+field = "coding"
+dataset = "scicode"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "assistant"
+max_tokens = 24576
+repeats = 1
+judge = "rule"
+sandbox = "docker"
+
+[[benchmark]]
+selector = "swe_bench_pro"
+field = "coding"
+dataset = "swe_bench_pro"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "rule"
+sandbox = "docker"
+
+[[benchmark]]
+selector = "swe_bench_verified_agentic"
+field = "coding"
+dataset = "swe_bench_verified_agentic"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "rule"
+sandbox = "docker"
+
+[[benchmark]]
+selector = "swe_bench_multilingual_agentic"
+field = "coding"
+dataset = "swe_bench_multilingual_agentic"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "rule"
+sandbox = "docker"
+
+[[benchmark]]
+selector = "nl2repobench"
+field = "coding"
+dataset = "nl2repobench"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "rule"
+sandbox = "e2b"
+
+[[benchmark]]
+selector = "terminal_bench_v2"
+field = "agentic"
+dataset = "terminal_bench_v2"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "assistant"
+max_tokens = 4096
+repeats = 1
+judge = "rule"
+sandbox = "external_docker"
+
+[[benchmark]]
+selector = "terminal_bench_v2_1"
+field = "agentic"
+dataset = "terminal_bench_v2_1"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "assistant"
+max_tokens = 4096
+repeats = 1
+judge = "rule"
+sandbox = "external_docker"
+
+[[benchmark]]
+selector = "terminal_bench_v4_1"
+field = "agentic"
+dataset = "terminal_bench_v4_1"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "assistant"
+max_tokens = 4096
+repeats = 1
+judge = "rule"
+sandbox = "external_docker"
+
+[[benchmark]]
+selector = "deep_swe"
+field = "agentic"
+dataset = "deep_swe"
+dataset_args = { extra_params = { pier_agent_kwargs = { provider = "openai", model_class = "litellm" } } }
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "rule"
+sandbox = "external_docker"
+
+[[benchmark]]
+selector = "swe_atlas_qna"
+field = "agentic"
+dataset = "swe_atlas_qna"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "llm"
+sandbox = "docker"
+
+[[benchmark]]
+selector = "mcp_atlas"
+field = "agentic"
+dataset = "mcp_atlas"
+dataset_args = { eval_split = "train" }
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "llm"
+sandbox = "none"
+
+[[benchmark]]
+selector = "browsecomp"
+field = "agentic"
+dataset = "browsecomp"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "assistant"
+max_tokens = 4096
+repeats = 1
+judge = "rule"
+sandbox = "none"
+
+[[benchmark]]
+selector = "skillsbench"
+field = "agentic"
+dataset = "skillsbench"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "rule"
+sandbox = "docker"
+
+[[benchmark]]
+selector = "claw_eval"
+field = "agentic"
+dataset = "claw_eval"
+dataset_args = { subset_list = ["general", "multi_turn"] }
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "llm"
+sandbox = "external_docker"
+
+[[benchmark]]
+selector = "automation_bench"
+field = "agentic"
+dataset = "automation_bench"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "rule"
+sandbox = "none"
+
+[[benchmark]]
+selector = "toolathlon"
+field = "agentic"
+dataset = "toolathlon"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "rule"
+sandbox = "toolathlon"
+
+[[benchmark]]
+selector = "draco"
+field = "agentic"
+dataset = "draco"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "llm"
+sandbox = "none"
+
+[[benchmark]]
+selector = "gdpval"
+field = "agentic"
+dataset = "gdpval"
+dataset_args = { eval_split = "train" }
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "rule"
+sandbox = "docker"
+
+[[benchmark]]
+selector = "job_bench"
+field = "agentic"
+dataset = "job_bench"
+dataset_args = { eval_split = "main" }
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "llm"
+sandbox = "docker"
+
+[[benchmark]]
+selector = "researchrubrics"
+field = "agentic"
+dataset = "researchrubrics"
+dataset_args = { eval_split = "train" }
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "llm"
+sandbox = "none"
+
+[[benchmark]]
+selector = "aime26"
+field = "maths"
+dataset = "aime26"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "assistant"
+max_tokens = 24576
+repeats = 1
+judge = "rule"
+sandbox = "none"
+
+[[benchmark]]
+selector = "hmmt26"
+field = "maths"
+dataset = "hmmt26"
+dataset_args = { eval_split = "train" }
+cot_mode = "CoT"
+prompt_template = "assistant"
+max_tokens = 24576
+repeats = 1
+judge = "rule"
+sandbox = "none"
+
+[[benchmark]]
+selector = "imo_answerbench"
+field = "maths"
+dataset = "imo_answerbench"
+dataset_args = { eval_split = "train" }
+cot_mode = "CoT"
+prompt_template = "assistant"
+max_tokens = 24576
+repeats = 1
+judge = "rule"
+sandbox = "none"
+
+[[benchmark]]
+selector = "hle"
+field = "knowledge"
+dataset = "hle"
+dataset_args = { extra_params = { include_multi_modal = false } }
+cot_mode = "CoT"
+prompt_template = "assistant"
+max_tokens = 24576
+repeats = 1
+judge = "llm"
+sandbox = "none"
+
+[[benchmark]]
+selector = "health_bench_professional"
+field = "knowledge"
+dataset = "health_bench_professional"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "assistant"
+max_tokens = 4096
+repeats = 1
+judge = "llm"
+sandbox = "none"
+
+[[benchmark]]
+selector = "longbench_v2"
+field = "knowledge"
+dataset = "longbench_v2"
+dataset_args = { eval_split = "train" }
+cot_mode = "CoT"
+prompt_template = "assistant"
+max_tokens = 4096
+repeats = 1
+judge = "rule"
+sandbox = "none"
+
+[[benchmark]]
+selector = "openai_mrcr"
+field = "knowledge"
+dataset = "openai_mrcr"
+dataset_args = { eval_split = "train" }
+cot_mode = "CoT"
+prompt_template = "assistant"
+max_tokens = 4096
+repeats = 1
+judge = "rule"
+sandbox = "none"
+
+[[benchmark]]
+selector = "aa_lcr"
+field = "knowledge"
+dataset = "aa_lcr"
+dataset_args = {}
+cot_mode = "CoT"
+prompt_template = "assistant"
+max_tokens = 4096
+repeats = 1
+judge = "llm"
+sandbox = "none"
+
+[[benchmark]]
+selector = "claw_eval:pass_hat_k"
+field = "agentic"
+dataset = "claw_eval"
+dataset_args = { subset_list = ["general", "multi_turn"] }
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 3
+judge = "llm"
+sandbox = "external_docker"
+metric = "pass_hat_k"
+
+[[benchmark]]
+selector = "job_bench:easy"
+field = "agentic"
+dataset = "job_bench"
+dataset_args = { eval_split = "easy" }
+cot_mode = "CoT"
+prompt_template = "function_calling"
+max_tokens = 4096
+repeats = 1
+judge = "llm"
+sandbox = "docker"

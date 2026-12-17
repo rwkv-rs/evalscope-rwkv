@@ -1,0 +1,77 @@
+import json
+from contextlib import closing
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import httpx
+import pytest
+
+from evalscope.api.messages import ChatMessageTool, ChatMessageUser
+from evalscope.api.tool import ToolInfo
+from evalscope.rwkv import agents
+from tests.rwkv.test_configs import MODELS, SPECS
+from tests.rwkv.test_model import model, stream
+
+
+def test_agent_turns(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if body['messages'][-1]['role'] == 'tool':
+            return stream()
+        return stream('>reason</think>', 'tool_calls', tools=True)
+
+    task = SPECS['gdpval'].task(MODELS[0], tmp_path, 10, False, False)
+    api = model(handler, prompt_template='function_calling').for_sample(0)
+    with closing(api.gateway), agents.agent_model(api, 'gdpval', task) as agent:
+        messages = [ChatMessageUser(content='Q')]
+        tools = [ToolInfo(name='lookup', description='Query')]
+        result = agent.generate(input=messages, tools=tools)
+        messages.extend([result.message, ChatMessageTool(content='42', tool_call_id='id1')])
+        assert agent.generate(input=messages, tools=tools).completion == '42'
+        first, last = api.calls
+        assert first['response']['choices'][0]['message']['tool_calls'][0]['id'] == 'id1'
+        turn = last['request']['messages']
+        assert turn[-2]['tool_calls'][0]['function']['name'] == 'lookup'
+        assert turn[-1]['tool_call_id'] == 'id1' and turn[-1]['content'] == '42'
+
+
+@pytest.mark.parametrize('dataset', sorted(agents.EXTERNAL_CLIENTS))
+def test_private_clients(dataset: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv('RWKV_DOCKER_GATEWAY', '172.17.0.1')
+    monkeypatch.setenv('JUDGE_MODEL', 'judge')
+    monkeypatch.setenv('JUDGE_API_URL', 'https://judge.invalid/v1')
+    monkeypatch.setenv('JUDGE_API_KEY', 'private-judge')
+    task = SPECS[dataset].task(MODELS[0], tmp_path, 1, False, False)
+    host = '172.17.0.1' if dataset == 'deep_swe' else '127.0.0.1'
+    app = Mock()
+    runner = SimpleNamespace(setup=AsyncMock(), cleanup=AsyncMock(), addresses=[(host, 9090)])
+    site = Mock(return_value=SimpleNamespace(start=AsyncMock()))
+    monkeypatch.setattr(agents.web, 'Application', lambda **kwargs: app)
+    monkeypatch.setattr(agents.web, 'AppRunner', lambda *args, **kwargs: runner)
+    monkeypatch.setattr(agents.web, 'TCPSite', site)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == 'judge.invalid':
+            assert request.headers['authorization'] == 'Bearer private-judge'
+            return httpx.Response(200, json={'result': 'pass'})
+        assert request.headers['authorization'] == 'Bearer private-key'
+        return stream()
+
+    api = model(handler, prompt_template='function_calling').for_sample(1)
+    with closing(api.gateway), agents.agent_model(api, dataset, task) as agent:
+        site.assert_called_once_with(runner, host, 0)
+        path, chat = app.router.add_post.call_args.args
+        assert f'{agent.api.base_url}/chat/completions' == f'http://{host}:9090{path}'
+        assert agent.api.api_key == 'EMPTY'
+        data = {'model': api.model_name, 'messages': [{'role': 'user', 'content': 'Q'}], 'max_tokens': 1}
+        response = api.gateway.loop.run_sync(chat(SimpleNamespace(json=AsyncMock(return_value=data))))
+        assert json.loads(response.body)['choices'][0]['message']['content'] == '42'
+        if dataset == 'claw_eval':
+            data = {**data, 'model': 'judge'}
+            judge_response = api.gateway.loop.run_sync(chat(SimpleNamespace(json=AsyncMock(return_value=data))))
+            assert json.loads(judge_response.body) == {'result': 'pass'}
+        (call,) = api.calls
+        assert call['request']['seed'] == 43 and call['request']['max_tokens'] == 4096
+        assert 'private-' not in json.dumps(call)
+    runner.cleanup.assert_awaited_once()

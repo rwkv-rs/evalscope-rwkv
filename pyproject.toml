@@ -50,6 +50,7 @@ agentx           = {file = ["requirements/perf.txt", "requirements/agentx.txt"]}
 app              = {file = ["requirements/app.txt"]}
 aigc             = {file = ["requirements/aigc.txt"]}
 sandbox          = {file = ["requirements/sandbox.txt"]}
+rwkv             = {file = ["requirements/rwkv.txt", "evalscope/benchmarks/openai_mrcr/requirements.txt"]}
 service          = {file = ["requirements/service.txt", "requirements/perf.txt"]}
 mcp              = {file = ["requirements/mcp.txt"]}
 dev              = {file = ["requirements/dev.txt"]}

@@ -1,0 +1,27 @@
+[[model]]
+url = "https://i.rwkvos.com"
+api_key = "${RWKV_INFERENCE_API_KEY}"
+model_name = "rwkv7-g1n-1.5b"
+ctx_len = 32768
+is_preview = false
+
+[[model]]
+url = "https://i.rwkvos.com"
+api_key = "${RWKV_INFERENCE_API_KEY}"
+model_name = "rwkv7-g1n-2.9b"
+ctx_len = 32768
+is_preview = false
+
+[[model]]
+url = "https://i.rwkvos.com"
+api_key = "${RWKV_INFERENCE_API_KEY}"
+model_name = "rwkv7-g1n-7.2b"
+ctx_len = 32768
+is_preview = false
+
+[[model]]
+url = "https://i.rwkvos.com"
+api_key = "${RWKV_INFERENCE_API_KEY}"
+model_name = "rwkv7-g1n-13.3b"
+ctx_len = 32768
+is_preview = false

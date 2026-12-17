@@ -139,6 +139,7 @@ outreach/
 *.tokenization
 
 # outputs
+.litellm_cache/
 outputs/
 evalscope/outputs/
 evalscope/*_temp.py
