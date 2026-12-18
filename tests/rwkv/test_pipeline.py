@@ -136,6 +136,43 @@ def test_agent_details() -> None:
     assert detail.messages[0] == {'role': 'user', 'content': 'prompt1'}
 
 
+def test_compact_rwkv_calls_lossless_prefix_dedup() -> None:
+    prefix_prompt = 'P' * 400
+    base_msgs = [{'role': 'user', 'content': 'X' * 100_000}]
+    calls = [
+        {
+            'truncated': False,
+            'request': {'messages': base_msgs + [{'role': 'assistant', 'content': f'r{i}'} for i in range(turn)]},
+            'response': {
+                'prompt_text': prefix_prompt + ''.join(f'step{i}' for i in range(turn + 1)),
+                'choices': [{'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': f'r{turn}'}}],
+            },
+        }
+        for turn in range(4)
+    ]
+    compacted = scoreboard._compact_rwkv_calls(calls)
+    assert len(compacted) == len(calls)
+    # First and last turns retain full verbatim request messages and server-rendered prompt_text.
+    assert compacted[0] == calls[0]
+    assert compacted[-1] == calls[-1]
+    # Intermediate turns deduplicate repeated prefixes losslessly.
+    assert compacted[1]['request']['messages_prefix_from_prev'] == len(calls[0]['request']['messages'])
+    assert compacted[1]['response']['prompt_text_prefix_from_prev'] == len(calls[0]['response']['prompt_text'])
+    # Reconstruct every turn losslessly and verify exact equality with the original calls.
+    rebuilt_msgs: list = []
+    rebuilt_prompt = ''
+    for idx, item in enumerate(compacted):
+        req_msgs = item['request']['messages']
+        if (k := item['request'].get('messages_prefix_from_prev')) is not None:
+            req_msgs = rebuilt_msgs[:k] + req_msgs
+        prompt = item['response']['prompt_text']
+        if (p := item['response'].get('prompt_text_prefix_from_prev')) is not None:
+            prompt = rebuilt_prompt[:p] + prompt
+        assert req_msgs == calls[idx]['request']['messages']
+        assert prompt == calls[idx]['response']['prompt_text']
+        rebuilt_msgs, rebuilt_prompt = req_msgs, prompt
+
+
 def test_upload(run: tuple, monkeypatch: pytest.MonkeyPatch) -> None:
     task, _ = run
     client = httpx.Client

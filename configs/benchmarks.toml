@@ -98,7 +98,7 @@ sandbox = "external_docker"
 selector = "terminal_bench_v4_1"
 field = "agentic"
 dataset = "terminal_bench_v4_1"
-dataset_args = {}
+dataset_args = { extra_params = { max_turns = 200, agent_timeout_sec = 1800 } }
 cot_mode = "CoT"
 prompt_template = "assistant"
 max_tokens = 4096

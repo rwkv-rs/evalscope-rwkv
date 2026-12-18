@@ -26,6 +26,7 @@ from evalscope.utils.model_utils import seed_everything
 
 from .agents import EXTERNAL_CLIENTS, agent_model
 from .configs import Benchmark, Endpoint
+from .terminal_bench import TERMINAL_BENCH_DATASETS, wrap_terminal_bench
 
 
 def limit_questions(datasets: dict[str, Dataset], limit: int, repeats: int) -> None:
@@ -130,6 +131,8 @@ def evaluate(endpoint: Endpoint, spec: Benchmark, task: TaskConfig) -> Report:
             judge.api_url = None
             judge.api_key = None
     adapter = get_benchmark(spec.dataset, adapter_config)
+    if spec.dataset in TERMINAL_BENCH_DATASETS:
+        adapter = wrap_terminal_bench(adapter, endpoint.ctx_len)
     adapter.validate_judge_strategy()
     model = get_model(
         model=task.model,
