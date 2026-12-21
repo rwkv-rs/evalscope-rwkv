@@ -75,8 +75,8 @@ def final_text(
     ):
         return '', 'unterminated_think'
     text = text.rsplit('</think>', 1)[-1].strip()
-    text = re.split(r'\n(?:User:|User✿|### User\n)', text, maxsplit=1)[0]
-    text = re.split(r'(?:^|\n)(?:Assistant:|Bot✿:?|### Assistant\n)', text)[-1].strip()
+    text = re.split(r'\n(?:User:|User✿|### User(?:\n|$))', text, maxsplit=1)[0]
+    text = re.split(r'(?:^|\n)(?:Assistant:|Bot✿:?|### Assistant(?:\n|$))', text)[-1].strip()
     return text, None if text or has_tools else 'empty_answer'
 
 
