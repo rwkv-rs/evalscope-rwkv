@@ -148,6 +148,9 @@ def test_failure(text: str, finish: str, reason: str) -> None:
 def test_wrappers() -> None:
     assert final_text('Bot✿: </think', '>Bot✿: 42\nUser✿: next', 'stop') == ('42', None)
     assert final_text('', '<think>x</think>\n### Assistant\nA\n### User\nQ', 'stop') == ('A', None)
+    assert final_text('', '<think>x</think>\n### Assistant', 'stop') == ('', 'empty_answer')
+    assert final_text('', '<think>x</think>\n### Assistant\n', 'stop') == ('', 'empty_answer')
+    assert final_text('', '<think>x</think>\nA\n### User', 'stop') == ('A', None)
     assert final_text('User: Q\nAssistant: <think', '42', 'stop', has_reasoning=True) == ('42', None)
     assert final_text('User: Q\nAssistant: <think', '', 'stop', has_reasoning=True) == ('', 'unterminated_think')
     assert final_text('User: Q\nAssistant: <think', '>still thinking', 'stop', has_reasoning=True) == (
