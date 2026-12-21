@@ -1,5 +1,6 @@
 """Isolated RWKV Terminal-Bench adapter wrapper for context limit and timeout scoring."""
 
+import asyncio
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
@@ -14,9 +15,11 @@ from evalscope.api.model import Model, ModelOutput
 from evalscope.utils.asyncio_runtime import AsyncioLoopRunner
 from evalscope.utils.logger import get_logger
 
+from .docker_runtime import HARBOR_SLOTS, prepare_image
+
 logger = get_logger()
 
-TERMINAL_BENCH_DATASETS = frozenset({'terminal_bench_v2', 'terminal_bench_v2_1', 'terminal_bench_v4_1'})
+TERMINAL_BENCH_DATASETS = frozenset(HARBOR_SLOTS)
 _SCORABLE_TIMEOUT_ERRORS = frozenset({'AgentTimeoutError', 'VerifierTimeoutError'})
 
 
@@ -105,6 +108,8 @@ class _RWKVTerminalBenchMixin:
 
             async def _run_trial() -> Any:
                 trial = await Trial.create(trial_config)
+                if self.environment_type == 'docker' and not environment_config.force_build:
+                    await _prepare_trial_images(trial.task.config)
                 if harbor_llm is not None:
                     trial.agent._llm = harbor_llm
                 return await trial.run()
@@ -132,6 +137,13 @@ class _RWKVTerminalBenchMixin:
     @classmethod
     def _extract_valid_reward(cls, result: Any) -> float:
         return extract_rwkv_terminal_bench_reward(result, super()._extract_valid_reward)
+
+
+async def _prepare_trial_images(config: Any) -> None:
+    """Use Harbor's resolved task, including the separate v4 verifier image."""
+    environments = (config.environment, getattr(config.verifier, 'environment', None))
+    images = {env.docker_image for env in environments if env and env.docker_image}
+    await asyncio.gather(*(asyncio.to_thread(prepare_image, image) for image in images))
 
 
 @lru_cache(maxsize=None)

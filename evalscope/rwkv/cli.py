@@ -2,14 +2,18 @@
 
 import argparse
 import multiprocessing
+from contextlib import nullcontext
 from pathlib import Path
 from time import strftime
 
+from .agents import deep_swe_router
 from .configs import Benchmark, Endpoint, read_benchmarks, read_models
 from .runner import evaluate
 
 
-def _queue(endpoint: Endpoint, specs: list[Benchmark], args: argparse.Namespace, root: Path) -> None:
+def _queue(
+    endpoint: Endpoint, specs: list[Benchmark], args: argparse.Namespace, root: Path, route_dir: Path | None = None
+) -> None:
     failures = []
     for spec in specs:
         directory = root / endpoint.model_name / spec.selector
@@ -19,7 +23,7 @@ def _queue(endpoint: Endpoint, specs: list[Benchmark], args: argparse.Namespace,
                 raise ValueError('Review rerun requires an existing prediction cache')
             task = spec.task(endpoint, directory, args.limit, resume, args.rerun_review)
             if not args.upload_only:
-                report = evaluate(endpoint, spec, task)
+                report = evaluate(endpoint, spec, task, route_dir)
                 print(
                     f'{endpoint.model_name} {spec.selector} score={spec.score(report)} output={directory}', flush=True
                 )
@@ -72,12 +76,15 @@ def main() -> None:
     root = args.use_cache or args.work_dir or Path('outputs/rwkv') / strftime('%Y%m%d_%H%M%S')
     if len(endpoints) == 1:
         return _queue(endpoints[0], specs, args, root)
-    workers = [
-        multiprocessing.get_context('spawn').Process(target=_queue, args=(m, specs, args, root)) for m in endpoints
-    ]
-    for worker in workers:
-        worker.start()
-    for worker in workers:
-        worker.join()
+    pier = not args.upload_only and any(spec.dataset == 'deep_swe' for spec in specs)
+    with deep_swe_router() if pier else nullcontext() as route_dir:
+        workers = [
+            multiprocessing.get_context('spawn').Process(target=_queue, args=(m, specs, args, root, route_dir))
+            for m in endpoints
+        ]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
     if any(w.exitcode for w in workers):
         raise SystemExit(1)

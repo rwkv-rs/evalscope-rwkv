@@ -2,13 +2,13 @@
 
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from evalscope.api.dataset import Dataset, Sample
 from evalscope.api.evaluator import TaskState
 from evalscope.api.metric import SampleScore
 from evalscope.api.model import get_model
-from evalscope.api.registry import get_benchmark
 from evalscope.config import TaskConfig, load_task_config_snapshot
 from evalscope.evaluation_versioning import (
     ResolvedBenchmarkSpec,
@@ -16,16 +16,17 @@ from evalscope.evaluation_versioning import (
     build_generated_evaluation_metadata,
     validate_cached_evaluation_identity,
 )
-from evalscope.evaluator.evaluator import DefaultEvaluator, _PoolContext
+from evalscope.evaluator.evaluator import DefaultEvaluator, _PoolContext, _WorkItem
 from evalscope.models.rwkv_compatible import RWKVProfile
 from evalscope.models.utils.openai import openai_completion_params
 from evalscope.report import Report
 from evalscope.run import setup_work_directory, shutdown_sandbox_service_if_enabled
-from evalscope.utils.logger import configure_logging
+from evalscope.utils.logger import configure_logging, get_logger
 from evalscope.utils.model_utils import seed_everything
 
 from .agents import EXTERNAL_CLIENTS, agent_model
 from .configs import Benchmark, Endpoint
+from .docker_runtime import SWE_DATASETS, docker_workers, prepare_gdpval, prepare_sample, rwkv_benchmark
 from .terminal_bench import TERMINAL_BENCH_DATASETS, wrap_terminal_bench
 
 
@@ -52,6 +53,8 @@ def limit_questions(datasets: dict[str, Dataset], limit: int, repeats: int) -> N
 class RWKVEvaluator(DefaultEvaluator):
     """Preserve all model turns in EvalScope's incremental prediction cache."""
 
+    route_dir: Path | None = None
+
     def _collect_work_items(self, dataset_dict: dict[str, Dataset]) -> _PoolContext:
         if isinstance(self.task_config.limit, int):
             limit_questions(dataset_dict, self.task_config.limit, self.task_config.repeats)
@@ -67,16 +70,44 @@ class RWKVEvaluator(DefaultEvaluator):
                         if not 0 <= index < len(dataset) or dataset[index].id != index:
                             raise ValueError(f'Unexpected cached sample ID in {path}')
                         validate_calls(row, self.task_config)
-        return super()._collect_work_items(dataset_dict)
+        context = super()._collect_work_items(dataset_dict)
+        if self.benchmark_name == 'gdpval' and any(item.needs_predict for item in context.work_items):
+            prepare_gdpval(self.benchmark)
+        return context
+
+    def _run_pool(self, context: _PoolContext) -> dict[str, list[tuple[TaskState, SampleScore | None]]]:
+        if self.benchmark_name != 'scicode' or not context.work_items:
+            return super()._run_pool(context)
+        # ms_enclave starts the pool one container at a time. Overlap that work with the first generations.
+        with ThreadPoolExecutor(max_workers=1) as warmup:
+            ready = warmup.submit(self.benchmark.ensure_sandbox_ready)
+            results = super()._run_pool(context)
+            ready.result()
+            return results
+
+    def _process_work_item(self, item: _WorkItem, model_prediction_dir: str) -> tuple[TaskState, SampleScore | None]:
+        if item.needs_predict:
+            prepare_sample(self.benchmark, item.sample)
+        elif self.benchmark_name in SWE_DATASETS:
+            # A cached patch still needs a clean grading container, possibly on a different host.
+            prepare_sample(self.benchmark, self.benchmark.test_dataset[item.subset][item.task_state.sample_id])
+        return super()._process_work_item(item, model_prediction_dir)
 
     def _predict_sample(self, sample: Sample, model_prediction_dir: str) -> TaskState:
         api = self.model.api.for_sample(sample.id % self.task_config.repeats)
-        with agent_model(api, self.benchmark_name, self.task_config) as model:
+        with agent_model(api, self.benchmark_name, self.task_config, self.route_dir) as model:
             state = self.benchmark.run_inference(model=model, sample=sample, output_dir=model_prediction_dir)
         if not api.calls:
             raise ValueError('No captured RWKV requests for this sample')
         state.output.metadata = {**(state.output.metadata or {}), 'rwkv': api.calls}
         return state
+
+    def _persist_result(self, item: _WorkItem, task_state: TaskState, sample_score: SampleScore | None) -> None:
+        super()._persist_result(item, task_state, sample_score)
+        # Long Harbor histories can be hundreds of MB per trial. Aggregation only reads the persisted scores.
+        if self.benchmark_name in TERMINAL_BENCH_DATASETS and sample_score is not None:
+            if task_state.output and task_state.output.metadata:
+                task_state.output.metadata.pop('rwkv', None)
 
     def _review_task_state(self, task_state: TaskState) -> SampleScore:
         result = super()._review_task_state(task_state)
@@ -116,7 +147,7 @@ def validate_calls(row: dict, task: TaskConfig) -> list[dict]:
     return calls
 
 
-def evaluate(endpoint: Endpoint, spec: Benchmark, task: TaskConfig) -> Report:
+def evaluate(endpoint: Endpoint, spec: Benchmark, task: TaskConfig, route_dir: Path | None = None) -> Report:
     """Run a single native benchmark using the registered adapter, scorer, cache and report."""
     seed_everything(task.seed)
     outputs = setup_work_directory(task)
@@ -130,7 +161,7 @@ def evaluate(endpoint: Endpoint, spec: Benchmark, task: TaskConfig) -> Report:
             judge = adapter_config.judge.models[0]
             judge.api_url = None
             judge.api_key = None
-    adapter = get_benchmark(spec.dataset, adapter_config)
+    adapter = rwkv_benchmark(spec.dataset, adapter_config, ctx_len=endpoint.ctx_len)
     if spec.dataset in TERMINAL_BENCH_DATASETS:
         adapter = wrap_terminal_bench(adapter, endpoint.ctx_len)
     adapter.validate_judge_strategy()
@@ -144,9 +175,12 @@ def evaluate(endpoint: Endpoint, spec: Benchmark, task: TaskConfig) -> Report:
         memoize=False,
     )
     try:
-        task.eval_batch_size = model.api.gateway.discover()
-        task.generation_config.batch_size = task.eval_batch_size
+        concurrency = model.api.gateway.discover()
+        task.generation_config.batch_size = concurrency
+        task.eval_batch_size = docker_workers(spec.dataset, concurrency)
+        get_logger().info(f'RWKV {spec.dataset} sample workers={task.eval_batch_size}, gateway={concurrency}')
         adapter_config.eval_batch_size = task.eval_batch_size
+        adapter_config.generation_config.batch_size = concurrency
         specs = {spec.dataset: ResolvedBenchmarkSpec.from_adapter(adapter, task)}
         versions = {spec.dataset: adapter.benchmark_meta.evaluation_version}
         identity = build_evaluation_identity(specs, versions, task)
@@ -170,6 +204,7 @@ def evaluate(endpoint: Endpoint, spec: Benchmark, task: TaskConfig) -> Report:
 
         save_snapshot()
         evaluator = RWKVEvaluator(adapter, model, outputs, task)
+        evaluator.route_dir = route_dir
         report = evaluator.eval()
         if (
             not isinstance(report, Report)
