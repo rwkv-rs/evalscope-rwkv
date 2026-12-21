@@ -94,10 +94,17 @@ class Score(BaseModel):
     failed_details: list[Detail]
 
 
+def _clean_pg_text(value: str) -> str:
+    # PostgreSQL TEXT/JSONB rejects NUL bytes (\x00), which binary tool outputs can contain.
+    return value.replace('\x00', '\\x00') if '\x00' in value else value
+
+
 def _message(message: dict) -> dict[str, str]:
     # The Scoreboard message schema accepts string values. Encode structured fields losslessly.
     return {
-        k: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False) for k, v in message.items() if v is not None
+        k: _clean_pg_text(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False))
+        for k, v in message.items()
+        if v is not None
     }
 
 
@@ -118,13 +125,16 @@ def _detail(row: dict, review: ReviewResult, calls: list[dict]) -> tuple[str, De
     bucket = 'failed_details' if failed else 'passed_details' if passed else 'wrong_details'
     if not is_agent:
         response = calls[0]['response']
-        messages = [{'role': 'user', 'content': response['prompt_text']}, _message(response['choices'][0]['message'])]
+        messages = [
+            _message({'role': 'user', 'content': response['prompt_text']}),
+            _message(response['choices'][0]['message']),
+        ]
     else:
         messages = [_message(message) for message in row.get('messages') or []]
         if not messages:
             response = calls[-1]['response']
             messages = [
-                {'role': 'user', 'content': calls[0]['response']['prompt_text']},
+                _message({'role': 'user', 'content': calls[0]['response']['prompt_text']}),
                 _message(response['choices'][0]['message']),
             ]
         messages[-1].update(
@@ -137,8 +147,8 @@ def _detail(row: dict, review: ReviewResult, calls: list[dict]) -> tuple[str, De
         bucket,
         Detail(
             messages=messages,
-            answer='-' if failed else (answer or '[completed]'),
-            ground_truth=truth,
+            answer=_clean_pg_text('-' if failed else (answer or '[completed]')),
+            ground_truth=_clean_pg_text(truth),
             is_passed=passed,
         ),
         hit_limit,

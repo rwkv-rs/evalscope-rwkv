@@ -208,3 +208,11 @@ def test_upload(run: tuple, monkeypatch: pytest.MonkeyPatch) -> None:
         result = scoreboard.publish(MODEL, SPEC, task, target)
         assert result['id'] == 2
     assert paths == ['add_benchmarks', 'upload', 'scores', 'details'] * 2
+
+
+def test_scoreboard_sanitizes_nul_bytes() -> None:
+    msg = scoreboard._message({'role': 'tool', 'content': 'bin\x00data', 'meta': {'k': 'a\x00b'}})
+    assert msg['content'] == 'bin\\x00data'
+    assert '\\u0000' not in json.dumps({'content': msg['content']})
+    assert '\x00' not in msg['meta']
+    assert scoreboard._clean_pg_text('ok\x00end') == 'ok\\x00end'
