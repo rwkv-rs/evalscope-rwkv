@@ -210,6 +210,8 @@ class RWKVGateway:
                     ) as response:
                         raw_call_id = response.headers.get('x-litellm-call-id', '')
                         call_id = raw_call_id.replace(self.api_key, '[redacted]') if self.api_key else raw_call_id
+                        if response.is_error:
+                            await response.aread()
                         response.raise_for_status()
                         result = await read(response, started)
                 if probe:
@@ -223,7 +225,10 @@ class RWKVGateway:
             except Exception as error:
                 status = response.status_code if response else None
                 cause = f' ({type(error.__cause__).__name__}: {error.__cause__})' if error.__cause__ else ''
-                detail = ' '.join(f'{error}{cause}'.split())[:240]
+                body_text = ''
+                if response is not None and response.is_error:
+                    body_text = f' body={response.text}'
+                detail = ' '.join(f'{error}{cause}{body_text}'.split())[:360]
                 if self.api_key:
                     detail = detail.replace(self.api_key, '[redacted]')
                 logger.warning(

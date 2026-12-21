@@ -6,6 +6,7 @@ from copy import copy
 from typing import Any, Literal
 
 import httpx
+from openai import BadRequestError
 from openai.types.chat import ChatCompletion
 from pydantic import BaseModel, PositiveInt
 
@@ -17,7 +18,13 @@ from evalscope.utils import get_logger
 
 from .openai_compatible import OpenAICompatibleAPI
 from .rwkv_transport import RWKVGateway
-from .utils.openai import model_output_from_openai, openai_chat_messages, openai_chat_tool_choice, openai_chat_tools
+from .utils.openai import (
+    model_output_from_openai,
+    openai_chat_messages,
+    openai_chat_tool_choice,
+    openai_chat_tools,
+    openai_handle_bad_request,
+)
 
 logger = get_logger()
 
@@ -131,7 +138,24 @@ class RWKVCompatibleAPI(OpenAICompatibleAPI):
         if tools:
             request.update(tools=openai_chat_tools(tools), tool_choice=openai_chat_tool_choice(tool_choice))
         started = time.monotonic()
-        completion, ttft, call = await self.chat(request, config)
+        try:
+            completion, ttft, call = await self.chat(request, config)
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code != 400:
+                raise
+            try:
+                payload = error.response.json()
+            except ValueError:
+                payload = None
+            err_body = payload.get('error', payload) if isinstance(payload, dict) else None
+            msg = err_body.get('message') if isinstance(err_body, dict) else error.response.text
+            handled = openai_handle_bad_request(
+                self.model_name, BadRequestError(msg or str(error), response=error.response, body=err_body)
+            )
+            if isinstance(handled, ModelOutput):
+                handled.time = time.monotonic() - started
+                return handled
+            raise
         output = model_output_from_openai(completion, self.chat_choices_from_completion(completion, tools))
         output.metadata = {**(output.metadata or {}), 'rwkv': [call]}
         output.time = time.monotonic() - started
