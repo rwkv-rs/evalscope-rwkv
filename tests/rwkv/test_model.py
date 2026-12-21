@@ -159,6 +159,25 @@ def test_wrappers() -> None:
     )
 
 
+def test_context_overflow_bad_request_returns_model_length() -> None:
+    overflow = {
+        'error': {
+            'message': "This model's maximum context length is 32768 tokens. However, your prompt contains at least 32769 input tokens.",
+            'type': 'BadRequestError',
+            'param': 'input_tokens',
+            'code': 400,
+        }
+    }
+    api = model(lambda request: httpx.Response(400, json=overflow))
+    with closing(api.gateway):
+        out = api.generate([ChatMessageUser(content='Q')], [], 'auto', GenerateConfig())
+        assert out.stop_reason == 'model_length'
+        assert 'maximum context length' in out.completion
+    other = model(lambda request: httpx.Response(400, json={'error': {'message': 'invalid parameter'}}))
+    with closing(other.gateway), pytest.raises(httpx.HTTPStatusError):
+        other.generate([ChatMessageUser(content='Q')], [], 'auto', GenerateConfig())
+
+
 def test_json_completion_fallback() -> None:
     payload = {
         'id': 'chat-json',

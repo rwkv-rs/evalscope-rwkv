@@ -10,6 +10,7 @@ from uuid import uuid4
 from weakref import WeakValueDictionary
 
 from aiohttp import ClientSession, ClientTimeout, UnixConnector, web
+import httpx
 
 from evalscope.api.model import Model
 from evalscope.config import TaskConfig
@@ -38,7 +39,16 @@ async def _handle_chat(api: RWKVCompatibleAPI, task: TaskConfig, request: web.Re
         )
     if data.get('stream'):
         raise web.HTTPBadRequest(text='The agent client must request an assembled completion')
-    completion, _, _ = await api.chat(data, task.generation_config)
+    try:
+        completion, _, _ = await api.chat(data, task.generation_config)
+    except httpx.HTTPStatusError as error:
+        if 400 <= error.response.status_code < 500:
+            return web.Response(
+                body=error.response.content,
+                status=error.response.status_code,
+                headers={'Content-Type': error.response.headers.get('content-type', 'application/json')},
+            )
+        raise
     return web.json_response(completion.model_dump(mode='json', exclude_none=True, exclude={'prompt_text'}))
 
 
