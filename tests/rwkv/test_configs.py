@@ -108,6 +108,8 @@ def test_contract(contract: str, runtime: None, tmp_path: Path) -> None:
         assert len(adapter.load()[0]['default'][0].metadata['task_list']) == 10
     elif selector.startswith('terminal_bench'):
         assert adapter.agent_name == 'terminus-2' and adapter.environment_type == 'docker'
+        if selector == 'terminal_bench_v4_1':
+            assert adapter.max_turns == 200 and adapter.agent_timeout_sec == 1800.0
     elif selector == 'deep_swe':
         assert adapter.pier_agent_kwargs == {'provider': 'openai', 'model_class': 'litellm'}
     elif selector == 'nl2repobench':

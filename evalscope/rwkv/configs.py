@@ -89,7 +89,13 @@ class Benchmark(RWKVProfile):
                     )
                 ]
             )
-        sandbox = SandboxTaskConfig(enabled=True, engine=self.sandbox) if self.sandbox in ('docker', 'e2b') else None
+        sandbox = None
+        if self.sandbox in ('docker', 'e2b'):
+            pool_size = None
+            if self.sandbox == 'docker':
+                override = os.environ.get('RWKV_SANDBOX_POOL_SIZE')
+                pool_size = int(override) if override else min(limit, 8) if isinstance(limit, int) and limit > 0 else 16
+            sandbox = SandboxTaskConfig(enabled=True, engine=self.sandbox, pool_size=pool_size)
         args = self.dataset_args.copy()
         agent = None
         if self.dataset == 'skillsbench':

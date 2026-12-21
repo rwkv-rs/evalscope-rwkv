@@ -17,6 +17,55 @@ from .configs import Benchmark, Endpoint
 from .runner import validate_calls
 
 BUCKETS = ('passed_details', 'wrong_details', 'failed_details')
+_COMPACT_CALLS_BYTES = 262_144
+
+
+def _common_prefix_len(left: str, right: str) -> int:
+    limit = min(len(left), len(right))
+    if not limit:
+        return 0
+    if left[:limit] == right[:limit]:
+        return limit
+    lo, hi = 0, limit
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if left[:mid] == right[:mid]:
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
+
+
+def _compact_rwkv_calls(calls: list[dict]) -> list[dict]:
+    """Losslessly deduplicate repeated multi-turn prefixes for Scoreboard upload payloads."""
+    if len(calls) <= 2 or len(json.dumps(calls, ensure_ascii=False)) <= _COMPACT_CALLS_BYTES:
+        return calls
+    compacted: list[dict] = []
+    prev_messages: list = []
+    prev_prompt = ''
+    last = len(calls) - 1
+    for idx, call in enumerate(calls):
+        request = dict(call['request'])
+        response = dict(call['response'])
+        messages = request.get('messages') or []
+        prompt = response.get('prompt_text') or ''
+        if 0 < idx < last:
+            shared_msgs = 0
+            for prev_msg, cur_msg in zip(prev_messages, messages):
+                if prev_msg != cur_msg:
+                    break
+                shared_msgs += 1
+            if shared_msgs:
+                request['messages_prefix_from_prev'] = shared_msgs
+                request['messages'] = messages[shared_msgs:]
+            shared_prompt = _common_prefix_len(prev_prompt, prompt)
+            if shared_prompt >= 256:
+                response['prompt_text_prefix_from_prev'] = shared_prompt
+                response['prompt_text'] = prompt[shared_prompt:]
+        compacted.append({**call, 'request': request, 'response': response})
+        prev_messages = messages
+        prev_prompt = prompt
+    return compacted
 
 
 class Detail(BaseModel):
@@ -78,7 +127,9 @@ def _detail(row: dict, review: ReviewResult, calls: list[dict]) -> tuple[str, De
                 {'role': 'user', 'content': calls[0]['response']['prompt_text']},
                 _message(response['choices'][0]['message']),
             ]
-        messages[-1].update(_message({'agent_trace': row.get('agent_trace'), 'rwkv': calls, 'execution': metadata}))
+        messages[-1].update(
+            _message({'agent_trace': row.get('agent_trace'), 'rwkv': _compact_rwkv_calls(calls), 'execution': metadata})
+        )
     targets = review.target or []
     truth = json.dumps(targets, ensure_ascii=False) if len(targets) > 1 else next(iter(targets), '')
     hit_limit = any(c['response']['choices'][0]['finish_reason'] in ('length', 'max_tokens') for c in calls)
@@ -215,6 +266,10 @@ def publish(endpoint: Endpoint, spec: Benchmark, task: TaskConfig, target: Liter
     suffix = '_TEST' if target == 'test' else ''
     url = os.environ[f'SCOREBOARD_API_BASE_URL{suffix}'].rstrip('/').removesuffix('/api') + '/api'
     token = os.environ[f'SCOREBOARD_PUBLICATION_TOKEN{suffix}']
-    with httpx.Client(base_url=f'{url}/', headers={'Authorization': f'Bearer {token}'}, timeout=60) as client:
+    with httpx.Client(
+        base_url=f'{url}/',
+        headers={'Authorization': f'Bearer {token}'},
+        timeout=httpx.Timeout(600.0, connect=30.0),
+    ) as client:
         add_benchmarks(client, score)
         return upload(client, score)

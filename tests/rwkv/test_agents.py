@@ -75,3 +75,38 @@ def test_private_clients(dataset: str, monkeypatch: pytest.MonkeyPatch, tmp_path
         assert call['request']['seed'] == 43 and call['request']['max_tokens'] == 4096
         assert 'private-' not in json.dumps(call)
     runner.cleanup.assert_awaited_once()
+
+
+def test_deep_swe_shared_port_and_port80_url(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv('RWKV_DOCKER_GATEWAY', '172.17.0.1')
+    monkeypatch.setenv('RWKV_DOCKER_GATEWAY_BIND', '127.0.0.1')
+    monkeypatch.setenv('RWKV_DOCKER_GATEWAY_PORT', '18080')
+    monkeypatch.setenv('RWKV_DOCKER_GATEWAY_PUBLIC_PORT', '80')
+    task = SPECS['deep_swe'].task(MODELS[0], tmp_path, 2, False, False)
+    app = Mock()
+    runner = SimpleNamespace(setup=AsyncMock(), cleanup=AsyncMock(), addresses=[('127.0.0.1', 18080)])
+    site = Mock(return_value=SimpleNamespace(start=AsyncMock()))
+    monkeypatch.setattr(agents.web, 'Application', lambda **kwargs: app)
+    monkeypatch.setattr(agents.web, 'AppRunner', lambda *args, **kwargs: runner)
+    monkeypatch.setattr(agents.web, 'TCPSite', site)
+
+    base = model(lambda request: stream(), prompt_template='function_calling')
+    api0, api1 = base.for_sample(0), base.for_sample(1)
+    with closing(base.gateway):
+        with agents.agent_model(api0, 'deep_swe', task) as m0, agents.agent_model(api1, 'deep_swe', task) as m1:
+            site.assert_called_once_with(runner, '127.0.0.1', 18080)
+            assert m0.api.base_url.startswith('http://172.17.0.1/') and ':80' not in m0.api.base_url
+            assert m1.api.base_url.startswith('http://172.17.0.1/') and m0.api.base_url != m1.api.base_url
+            _, dispatch = app.router.add_post.call_args.args
+            token0 = m0.api.base_url.split('/')[-2]
+            token1 = m1.api.base_url.split('/')[-2]
+            payload = {'model': base.model_name, 'messages': [{'role': 'user', 'content': 'Q'}], 'max_tokens': 1}
+            req0 = SimpleNamespace(match_info={'token': token0}, json=AsyncMock(return_value=payload))
+            req1 = SimpleNamespace(match_info={'token': token1}, json=AsyncMock(return_value=payload))
+            r0 = base.gateway.loop.run_sync(dispatch(req0))
+            r1 = base.gateway.loop.run_sync(dispatch(req1))
+            assert json.loads(r0.body)['choices'][0]['message']['content'] == '42'
+            assert json.loads(r1.body)['choices'][0]['message']['content'] == '42'
+            assert len(api0.calls) == 1 and len(api1.calls) == 1
+            assert api0.calls[0]['request']['seed'] == 42 and api1.calls[0]['request']['seed'] == 43
+        runner.cleanup.assert_awaited_once()

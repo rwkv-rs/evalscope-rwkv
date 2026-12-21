@@ -290,3 +290,20 @@ def test_retry_after_date(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(transport.time, 'time', lambda: 1445412477.0)
     assert transport._retry_after('Wed, 21 Oct 2015 07:28:00 GMT') == 3
     assert transport._retry_after('inf') == 0
+
+
+def test_sse_preserves_unicode_line_separators() -> None:
+    prompt = 'User: line1\u2028line2\u2029line3\nAssistant: <think'
+    chunk = {
+        'id': 'chat-u2028',
+        'model': 'rwkv',
+        'object': 'chat.completion.chunk',
+        'created': 1,
+        'prompt_text': prompt,
+        'choices': [{'index': 0, 'delta': {'content': '>ok</think>\nA\u2028B'}, 'finish_reason': 'stop'}],
+        'usage': {'prompt_tokens': 5, 'completion_tokens': 3, 'total_tokens': 8},
+    }
+    raw = f'data: {json.dumps(chunk, ensure_ascii=False)}\n\ndata: [DONE]\n\n'.encode('utf-8')
+    completion, _ = asyncio.run(transport._completion(httpx.Response(200, content=raw), time.monotonic()))
+    assert completion.prompt_text == prompt
+    assert completion.choices[0].message.content == '>ok</think>\nA\u2028B'

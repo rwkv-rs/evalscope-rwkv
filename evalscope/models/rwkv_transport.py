@@ -1,6 +1,7 @@
 """RWKV gateway transport shared by discovery and streaming chat requests."""
 
 import asyncio
+import codecs
 import json
 import math
 import random
@@ -68,6 +69,23 @@ def _transient(error: Exception) -> bool:
     return isinstance(error, (TimeoutError, httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError))
 
 
+async def _iter_sse_lines(response: httpx.Response) -> AsyncIterator[str]:
+    """Yield SSE lines split strictly on CR/LF (never Unicode line separators like U+2028)."""
+    decoder = codecs.getincrementaldecoder('utf-8')('replace')
+    buffer = ''
+    async for raw in response.aiter_bytes():
+        buffer += decoder.decode(raw)
+        if '\n' not in buffer:
+            continue
+        lines = buffer.split('\n')
+        buffer = lines.pop()
+        for line in lines:
+            yield line.rstrip('\r')
+    buffer += decoder.decode(b'', final=True)
+    if buffer:
+        yield buffer.rstrip('\r')
+
+
 async def _completion(response: httpx.Response, started: float) -> tuple[ChatCompletion, float | None]:
     prompt = None
     max_tokens = set()
@@ -91,7 +109,7 @@ async def _completion(response: httpx.Response, started: float) -> tuple[ChatCom
 
         async def chunks() -> AsyncIterator[ChatCompletionChunk]:
             nonlocal prompt
-            async for line in response.aiter_lines():
+            async for line in _iter_sse_lines(response):
                 if not line.startswith('data:'):
                     continue
                 data = line[5:].strip()
@@ -204,8 +222,13 @@ class RWKVGateway:
                 return result
             except Exception as error:
                 status = response.status_code if response else None
+                cause = f' ({type(error.__cause__).__name__}: {error.__cause__})' if error.__cause__ else ''
+                detail = ' '.join(f'{error}{cause}'.split())[:240]
+                if self.api_key:
+                    detail = detail.replace(self.api_key, '[redacted]')
                 logger.warning(
-                    f'RWKV {path} X-Request-ID={request_id} gateway_call_id={call_id} status={status} {type(error).__name__}'
+                    f'RWKV {path} X-Request-ID={request_id} gateway_call_id={call_id} status={status} '
+                    f'{type(error).__name__}: {detail}'
                 )
                 if not _transient(error):
                     raise
