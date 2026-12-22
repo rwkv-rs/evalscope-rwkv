@@ -141,6 +141,14 @@ class RWKVCompatibleAPI(OpenAICompatibleAPI):
         try:
             completion, ttft, call = await self.chat(request, config)
         except httpx.HTTPStatusError as error:
+            if error.response.status_code == 413:
+                handled = ModelOutput.from_content(
+                    model=self.model_name,
+                    content=error.response.text or str(error),
+                    stop_reason='model_length',
+                )
+                handled.time = time.monotonic() - started
+                return handled
             if error.response.status_code != 400:
                 raise
             try:
@@ -149,9 +157,12 @@ class RWKVCompatibleAPI(OpenAICompatibleAPI):
                 payload = None
             err_body = payload.get('error', payload) if isinstance(payload, dict) else None
             msg = err_body.get('message') if isinstance(err_body, dict) else error.response.text
-            handled = openai_handle_bad_request(
-                self.model_name, BadRequestError(msg or str(error), response=error.response, body=err_body)
-            )
+            try:
+                handled = openai_handle_bad_request(
+                    self.model_name, BadRequestError(msg or str(error), response=error.response, body=err_body)
+                )
+            except BadRequestError:
+                raise error from None
             if isinstance(handled, ModelOutput):
                 handled.time = time.monotonic() - started
                 return handled
