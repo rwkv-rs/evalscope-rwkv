@@ -173,6 +173,11 @@ def test_context_overflow_bad_request_returns_model_length() -> None:
         out = api.generate([ChatMessageUser(content='Q')], [], 'auto', GenerateConfig())
         assert out.stop_reason == 'model_length'
         assert 'maximum context length' in out.completion
+    too_large = model(lambda request: httpx.Response(413, text='413 Request Entity Too Large'))
+    with closing(too_large.gateway):
+        out = too_large.generate([ChatMessageUser(content='Q')], [], 'auto', GenerateConfig())
+        assert out.stop_reason == 'model_length'
+        assert '413' in out.completion
     other = model(lambda request: httpx.Response(400, json={'error': {'message': 'invalid parameter'}}))
     with closing(other.gateway), pytest.raises(httpx.HTTPStatusError):
         other.generate([ChatMessageUser(content='Q')], [], 'auto', GenerateConfig())
